@@ -1,8 +1,15 @@
-# Weekly Novacula run on an outside Lean project, through the public action exactly as an
-# adopter would use it. Nothing is written to the outside repository: the action runs with
-# push: false, and the rows are appended to external/<name>/history.csv in this repository.
-# Results show up three ways: the job summary table, the chart committed here, and
-# GitHub's own failure email for scheduled workflows.
+# Weekly Novacula run on an outside Lean project. Nothing is written to the outside
+# repository: it is checked out read-only, and the rows are appended to
+# external/<name>/history.csv in this repository. Results show up three ways: the job
+# summary table, the chart committed here, and GitHub's own failure email for scheduled
+# workflows.
+#
+# These steps mirror RianKoja/novacula's action.yml, with one difference: the exporter. The
+# action clones leanprover/lean4export at a tag named after the Lean version, but that
+# repository is deprecated (merged into core in Lean v4.35.0) and has no tag after
+# v4.36.0-rc1, so the action fails on any newer toolchain. Here the toolchain's own
+# `leanexport` is used, falling back to lean4export's main branch on older toolchains.
+# Switch back to `uses: RianKoja/novacula@v0` once the action does the same.
 
 name: external
 
@@ -25,9 +32,20 @@ jobs:
       contents: write   # commit the rows and chart to this repository only
     env:
       NAME: pfr
+      MODULE: PFR
+      CORPUS: Mathlib
+      # Title theorems rather than every theorem: one export instead of hundreds, and the
+      # five are related results with different constants.
+      THEOREMS: >-
+        PFR_conjecture
+        PFR_conjecture_improv
+        better_PFR_conjecture
+        torsion_PFR
+        weak_PFR_int
+      NOVACULA_REF: v0
+      NANODA_REV: 3a2407216ee84a75f9e1aead6803d0578be06ae7
     steps:
-      # The outside project goes at the workspace root, where the action expects it.
-      # Read-only checkout with no credentials, so nothing can be pushed there.
+      # The outside project at the workspace root, read-only, with no credentials.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: teorth/pfr
@@ -36,33 +54,92 @@ jobs:
       - name: Record the outside commit
         run: echo "TARGET_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
-      - uses: RianKoja/novacula@v0
-        id: novacula
+      - uses: leanprover/lean-action@50fcf42d2e460296f1a34b402e990d1b24f8b596 # v1.6.0
         with:
-          module: PFR
-          # Title theorems rather than `all`: one nanoda export instead of hundreds of
-          # theorems, and the five are related results with different constants.
-          theorems: >-
-            PFR_conjecture
-            PFR_conjecture_improv
-            better_PFR_conjecture
-            torsion_PFR
-            weak_PFR_int
-          push: "false"
+          build: true
+          test: false
+          lint: false
 
-      # This repository, beside the outside project, to keep the history in. `always()` so a
-      # week where the gate rejects a theorem is still recorded (with an empty cost).
+      - name: Build Novacula on the project's toolchain
+        run: |
+          nov="$RUNNER_TEMP/novacula"
+          git clone -q --depth 1 -b "$NOVACULA_REF" https://github.com/RianKoja/novacula "$nov"
+          cp lean-toolchain "$nov/lean-toolchain"
+          (cd "$nov" && lake build novacula)
+          echo "NOVACULA_REV=v$(sed -n 's/^version = "\(.*\)"/\1/p' "$nov/lakefile.toml")" >> "$GITHUB_ENV"
+
+      - name: Find or build the exporter
+        run: |
+          bundled="$(lean --print-prefix)/bin/leanexport"
+          if [ -x "$bundled" ]; then
+            echo "using the toolchain's leanexport"
+            echo "LEAN4EXPORT=$bundled" >> "$GITHUB_ENV"
+          else
+            echo "no bundled leanexport, building lean4export main"
+            git clone -q --depth 1 https://github.com/leanprover/lean4export "$RUNNER_TEMP/lean4export"
+            cp lean-toolchain "$RUNNER_TEMP/lean4export/"
+            (cd "$RUNNER_TEMP/lean4export" && lake build)
+            echo "LEAN4EXPORT=$RUNNER_TEMP/lean4export/.lake/build/bin/lean4export" >> "$GITHUB_ENV"
+          fi
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        id: nanoda-cache
+        with:
+          path: ${{ runner.temp }}/nanoda-bin
+          key: nanoda-bin-${{ runner.os }}-${{ env.NANODA_REV }}
+
+      - name: Build nanoda
+        if: steps.nanoda-cache.outputs.cache-hit != 'true'
+        run: |
+          git clone -q https://github.com/ammkrn/nanoda_lib "$RUNNER_TEMP/nanoda_lib"
+          git -C "$RUNNER_TEMP/nanoda_lib" checkout -q "$NANODA_REV"
+          cargo build -q --release --manifest-path "$RUNNER_TEMP/nanoda_lib/Cargo.toml"
+          mkdir -p "$RUNNER_TEMP/nanoda-bin"
+          cp "$RUNNER_TEMP/nanoda_lib/target/release/nanoda_bin" "$RUNNER_TEMP/nanoda-bin/"
+
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .lake/novacula-cache
+          key: novacula-${{ env.NAME }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-${{ github.run_id }}
+          restore-keys: novacula-${{ env.NAME }}-${{ hashFiles('lean-toolchain', 'lake-manifest.json') }}-
+
+      - name: Score
+        id: score
+        run: |
+          targets="$RUNNER_TEMP/novacula-targets.txt"
+          for t in $THEOREMS; do echo "$MODULE $t"; done > "$targets"
+          nov="$RUNNER_TEMP/novacula"
+          export NOVACULA_CORPUS="$CORPUS" LEAN4CHECKER=leanchecker NANODA="$nov/scripts/nanoda-check"
+          export NANODA_BIN="$RUNNER_TEMP/nanoda-bin/nanoda_bin"
+          rows="$RUNNER_TEMP/novacula-rows.csv"
+          start=$(date +%s)
+          status=0
+          lake env "$nov/.lake/build/bin/novacula" csv "$(date -u +%F)" "$NOVACULA_REV" "$targets" > "$rows" || status=$?
+          took=$(( $(date +%s) - start ))
+          echo "scoring took $took s, exit $status"
+          {
+            echo "### Novacula $NOVACULA_REV on $NAME at ${TARGET_SHA::7}"
+            echo
+            echo "| declaration | gate | cost |"
+            echo "|---|---|---:|"
+            awk -F, '{ printf "| `%s` | %s | %s |\n", $4, ($5 == "true" ? "pass" : "rejected"), $13 }' "$rows"
+            echo
+            echo "Lean $(tail -n 1 "$rows" | cut -d, -f12). Scoring took $took s."
+          } >> "$GITHUB_STEP_SUMMARY"
+          if awk -F, '$5 != "true" { bad = 1 } END { exit !bad }' "$rows"; then
+            echo "rejected=true" >> "$GITHUB_OUTPUT"
+          fi
+          test -s "$rows"
+
+      # This repository, beside the outside project, to keep the history in.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        if: always()
         with:
           path: _history
 
       - name: Append the week's rows and redraw the chart
-        if: always() && steps.novacula.outcome != 'skipped'
         run: |
-          rows="$RUNNER_TEMP/novacula-rows.csv"   # written by the action's Score step
+          rows="$RUNNER_TEMP/novacula-rows.csv"
           nov="$RUNNER_TEMP/novacula/.lake/build/bin/novacula"
-          test -s "$rows" || { echo "::error::no rows from the action"; exit 1; }
           dir="_history/external/$NAME"
           mkdir -p "$dir"
           [ -s "$dir/history.csv" ] || "$nov" csv-header > "$dir/history.csv"
@@ -70,6 +147,7 @@ jobs:
           grep -v "^$today," "$dir/history.csv" > "$dir/history.tmp" || true
           cat "$rows" >> "$dir/history.tmp"
           mv "$dir/history.tmp" "$dir/history.csv"
+          # The cost chart needs at least one scored row; until then chart term size.
           "$nov" chart "$dir/history.csv" "$dir/history.svg" cost || "$nov" chart "$dir/history.csv" "$dir/history.svg" size
           echo "$today $TARGET_SHA" >> "$dir/commits.txt"
           cd _history
@@ -84,3 +162,10 @@ jobs:
             sleep $((attempt * 10))
           done
           echo "::error::could not push the rows"; exit 1
+
+      # Fail after recording, so a rejected week is kept and still sends the failure email.
+      - name: Report gate rejections
+        if: steps.score.outputs.rejected == 'true'
+        run: |
+          echo "::error::the correctness gate rejected some declarations, see the job summary"
+          exit 1
