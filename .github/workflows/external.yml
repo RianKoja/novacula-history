@@ -1,0 +1,86 @@
+# Weekly Novacula run on an outside Lean project, through the public action exactly as an
+# adopter would use it. Nothing is written to the outside repository: the action runs with
+# push: false, and the rows are appended to external/<name>/history.csv in this repository.
+# Results show up three ways: the job summary table, the chart committed here, and
+# GitHub's own failure email for scheduled workflows.
+
+name: external
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"   # Mondays 06:23 UTC (03:23 in Sao Paulo)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: track   # shares the group with track.yml, so the two never push at the same time
+
+jobs:
+  pfr:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    permissions:
+      contents: write   # commit the rows and chart to this repository only
+    env:
+      NAME: pfr
+    steps:
+      # The outside project goes at the workspace root, where the action expects it.
+      # Read-only checkout with no credentials, so nothing can be pushed there.
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: teorth/pfr
+          persist-credentials: false
+
+      - name: Record the outside commit
+        run: echo "TARGET_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - uses: RianKoja/novacula@v0
+        id: novacula
+        with:
+          module: PFR
+          # Title theorems rather than `all`: one nanoda export instead of hundreds of
+          # theorems, and the five are related results with different constants.
+          theorems: >-
+            PFR_conjecture
+            PFR_conjecture_improv
+            better_PFR_conjecture
+            torsion_PFR
+            weak_PFR_int
+          push: "false"
+
+      # This repository, beside the outside project, to keep the history in. `always()` so a
+      # week where the gate rejects a theorem is still recorded (with an empty cost).
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        if: always()
+        with:
+          path: _history
+
+      - name: Append the week's rows and redraw the chart
+        if: always() && steps.novacula.outcome != 'skipped'
+        run: |
+          rows="$RUNNER_TEMP/novacula-rows.csv"   # written by the action's Score step
+          nov="$RUNNER_TEMP/novacula/.lake/build/bin/novacula"
+          test -s "$rows" || { echo "::error::no rows from the action"; exit 1; }
+          dir="_history/external/$NAME"
+          mkdir -p "$dir"
+          [ -s "$dir/history.csv" ] || "$nov" csv-header > "$dir/history.csv"
+          today=$(cut -d, -f1 "$rows" | head -n 1)
+          grep -v "^$today," "$dir/history.csv" > "$dir/history.tmp" || true
+          cat "$rows" >> "$dir/history.tmp"
+          mv "$dir/history.tmp" "$dir/history.csv"
+          "$nov" chart "$dir/history.csv" "$dir/history.svg" cost || "$nov" chart "$dir/history.csv" "$dir/history.svg" size
+          echo "$today $TARGET_SHA" >> "$dir/commits.txt"
+          cd _history
+          git add "external/$NAME"
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "external: $NAME $today at ${TARGET_SHA::7}"
+          # Only external/ changes here, so a rebase over track.yml's commits never conflicts.
+          for attempt in 1 2 3; do
+            git pull -q --rebase && git push -q && exit 0
+            sleep $((attempt * 10))
+          done
+          echo "::error::could not push the rows"; exit 1
