@@ -168,8 +168,23 @@ jobs:
           echo "::error::could not push the rows"; exit 1
 
       # Fail after recording, so a rejected week is kept and still sends the failure email.
+      # The CSV records only that the gate failed; `score` on one rejected theorem shows which
+      # checker failed and its message.
       - name: Report gate rejections
         if: steps.score.outputs.rejected == 'true'
         run: |
+          decl=$(awk -F, '$5 != "true" && $4 != "*" { print $4; exit }' "$RUNNER_TEMP/novacula-rows.csv")
+          nov="$RUNNER_TEMP/novacula"
+          export NOVACULA_CORPUS="$CORPUS" LEAN4CHECKER=leanchecker NANODA="$nov/scripts/nanoda-check"
+          export NANODA_BIN="$RUNNER_TEMP/nanoda-bin/nanoda_bin"
+          lake env "$nov/.lake/build/bin/novacula" score "$MODULE" "$decl" > "$RUNNER_TEMP/gate.json" || true
+          {
+            echo
+            echo "Gate verdict for \`$decl\`:"
+            echo
+            echo '```json'
+            jq '.gate' "$RUNNER_TEMP/gate.json" || cat "$RUNNER_TEMP/gate.json"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
           echo "::error::the correctness gate rejected some declarations, see the job summary"
           exit 1
