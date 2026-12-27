@@ -33,7 +33,11 @@ jobs:
     env:
       NAME: pfr
       MODULE: PFR
-      CORPUS: Mathlib
+      # Empty on purpose: with `Mathlib` as corpus, Novacula imports all of Mathlib next to
+      # PFR, and the import fails because PFR.ForMathlib still defines names Mathlib has since
+      # added (MeasureTheory.Measure.support). Fame is then measured only on what PFR imports,
+      # so these rows are not comparable with rows scored against the full Mathlib corpus.
+      CORPUS: ""
       # Title theorems rather than every theorem: one export instead of hundreds, and the
       # five are related results with different constants.
       THEOREMS: >-
