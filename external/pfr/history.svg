@@ -10,20 +10,26 @@
 <text x="60" y="50" font-size="11" fill="#333" text-anchor="end">15934</text>
 <text x="60" y="456" font-size="11" fill="#333" text-anchor="end">0</text>
 <text x="20" y="251" font-size="12" fill="#333" transform="rotate(-90 20 251)" text-anchor="middle">size</text>
-<text x="410" y="474" font-size="10" fill="#333" text-anchor="middle" transform="rotate(-35 410 474)">2026-12-27</text>
-<polyline fill="none" stroke="#1f77b4" stroke-width="2" points="410,165"/>
-<circle cx="410" cy="165" r="3" fill="#1f77b4"/>
+<text x="70" y="474" font-size="10" fill="#333" text-anchor="middle" transform="rotate(-35 70 474)">2026-12-27</text>
+<text x="750" y="474" font-size="10" fill="#333" text-anchor="middle" transform="rotate(-35 750 474)">2026-12-28</text>
+<polyline fill="none" stroke="#1f77b4" stroke-width="2" points="70,165 750,165"/>
+<circle cx="70" cy="165" r="3" fill="#1f77b4"/>
+<circle cx="750" cy="165" r="3" fill="#1f77b4"/>
 <text x="764" y="60" font-size="11" fill="#1f77b4">PFR_conjecture</text>
-<polyline fill="none" stroke="#d62728" stroke-width="2" points="410,115"/>
-<circle cx="410" cy="115" r="3" fill="#d62728"/>
+<polyline fill="none" stroke="#d62728" stroke-width="2" points="70,115 750,115"/>
+<circle cx="70" cy="115" r="3" fill="#d62728"/>
+<circle cx="750" cy="115" r="3" fill="#d62728"/>
 <text x="764" y="78" font-size="11" fill="#d62728">PFR_conjecture_improv</text>
-<polyline fill="none" stroke="#2ca02c" stroke-width="2" points="410,120"/>
-<circle cx="410" cy="120" r="3" fill="#2ca02c"/>
+<polyline fill="none" stroke="#2ca02c" stroke-width="2" points="70,120 750,120"/>
+<circle cx="70" cy="120" r="3" fill="#2ca02c"/>
+<circle cx="750" cy="120" r="3" fill="#2ca02c"/>
 <text x="764" y="96" font-size="11" fill="#2ca02c">better_PFR_conjecture</text>
-<polyline fill="none" stroke="#9467bd" stroke-width="2" points="410,46"/>
-<circle cx="410" cy="46" r="3" fill="#9467bd"/>
+<polyline fill="none" stroke="#9467bd" stroke-width="2" points="70,46 750,46"/>
+<circle cx="70" cy="46" r="3" fill="#9467bd"/>
+<circle cx="750" cy="46" r="3" fill="#9467bd"/>
 <text x="764" y="114" font-size="11" fill="#9467bd">torsion_PFR</text>
-<polyline fill="none" stroke="#ff7f0e" stroke-width="2" points="410,386"/>
-<circle cx="410" cy="386" r="3" fill="#ff7f0e"/>
+<polyline fill="none" stroke="#ff7f0e" stroke-width="2" points="70,386 750,386"/>
+<circle cx="70" cy="386" r="3" fill="#ff7f0e"/>
+<circle cx="750" cy="386" r="3" fill="#ff7f0e"/>
 <text x="764" y="132" font-size="11" fill="#ff7f0e">weak_PFR_int</text>
 </svg>
